@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>小小書法家 - 自動輪播版</title>
+    <script src="https://cdn.jsdelivr.net/npm/hanzi-writer@3.5/dist/hanzi-writer.min.js"></script>
+    <style>
+        :root {
+            --primary-color: #4facfe;
+            --secondary-color: #00f2fe;
+            --bg-color: #E0F7FA;
+            --grid-color: #FF5555;
+        }
+
+        body {
+            font-family: 'Microsoft JhengHei', 'Heiti TC', sans-serif;
+            background-color: var(--bg-color);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+            padding: 20px;
+            box-sizing: border-box;
+        }
+
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 25px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.1);
+            text-align: center;
+            max-width: 500px;
+            width: 100%;
+        }
+
+        .header-controls {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+            background: #f1f2f6;
+            padding: 10px;
+            border-radius: 15px;
+        }
+
+        #progress-label {
+            font-weight: bold;
+            color: #555;
+            font-size: 18px;
+        }
+
+        /* 九宮格容器 */
+        #character-target-div {
+            width: 300px;
+            height: 300px;
+            margin: 0 auto;
+            border: 4px solid #444;
+            border-radius: 4px;
+            background-color: white;
+            position: relative;
+        }
+
+        .status-text {
+            margin-top: 20px;
+            font-size: 22px;
+            color: #2d3436;
+            font-weight: bold;
+            min-height: 1.5em;
+        }
+
+        .nav-buttons {
+            display: flex;
+            justify-content: center;
+            gap: 15px;
+            margin-top: 25px;
+        }
+
+        button {
+            padding: 12px 20px;
+            font-size: 16px;
+            border: none;
+            border-radius: 12px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: all 0.2s;
+            color: white;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+
+        button:active {
+            transform: scale(0.95);
+        }
+
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .btn-prev { background: #fdcb6e; color: #333; }
+        .btn-next { background: #fdcb6e; color: #333; }
+        .btn-auto { background: #ff7675; }
+        .btn-auto.active { background: #d63031; box-shadow: inset 0 3px 5px rgba(0,0,0,0.2); }
+        .btn-replay { background: #00b894; }
+
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <div class="header-controls">
+            <button class="btn-prev" onclick="prevChar()">◀ 上一個</button>
+            <span id="progress-label">準備開始</span>
+            <button class="btn-next" onclick="nextChar()">下一個 ▶</button>
+        </div>
+
+        <div id="character-target-div"></div>
+
+        <div class="status-text" id="statusText">點擊自動播放開始練習</div>
+
+        <div class="nav-buttons">
+            <button class="btn-replay" onclick="replay()">↺ 再寫一次</button>
+            <button class="btn-auto" id="autoBtn" onclick="toggleAutoPlay()">▶ 自動播放清單</button>
+        </div>
+    </div>
+
+    <script>
+        // 國小一年級常用生字清單
+        const lessonList = [
+            '一', '二', '三', '四', '五', '六', '七', '八', '九', '十',
+            '日', '月', '山', '川', '水', '火', '木', 
+            '人', '口', '手', '耳', '目', '心',
+            '大', '小', '上', '下', '中',
+            '早', '安'
+        ];
+
+        let currentIndex = 0;
+        let writer;
+        let isAutoPlaying = false;
+        let autoPlayTimer = null;
+        const synth = window.speechSynthesis;
+
+        // 初始化
+        window.onload = function() {
+            loadCharacter(currentIndex, false); // 預載第一個字，但不自動播放動畫
+        };
+
+        // 載入並處理單個字
+        async function loadCharacter(index, animate = true) {
+            if (index < 0 || index >= lessonList.length) return;
+            
+            currentIndex = index;
+            const char = lessonList[currentIndex];
+            
+            // 更新進度顯示
+            document.getElementById('progress-label').innerText = `${char} (${currentIndex + 1} / ${lessonList.length})`;
+            document.getElementById('character-target-div').innerHTML = ''; // 清空
+            
+            // 更新狀態文字
+            document.getElementById('statusText').innerText = `現在練習：「${char}」`;
+
+            if(animate && isAutoPlaying) {
+                speakText(`下一字，${char}`);
+            } else if (animate) {
+                speakText(char);
+            }
+
+            // 建立 HanziWriter 實體
+            writer = HanziWriter.create('character-target-div', char, {
+                width: 300,
+                height: 300,
+                padding: 5,
+                showOutline: true,
+                strokeAnimationSpeed: 1, 
+                delayBetweenStrokes: 600, // 筆畫間稍微停久一點給孩子看
+                strokeColor: '#333333',
+                backgroundType: 'grid',
+                gridColor: '#FF5555',
+                gridLineWidth: 1.5,
+            });
+
+            // 載入完成後的動作
+            writer.onload = function() {
+                if (animate) {
+                    startAnimationSequence();
+                }
+            };
+        }
+
+        function startAnimationSequence() {
+            if(!writer) return;
+
+            writer.animateCharacter({
+                onStrokeAnimationStart: (strokeNum) => {
+                    // 筆畫提示
+                    const msg = `第 ${strokeNum + 1} 筆`;
+                    // 只有非自動播放模式，或自動播放但不是在過場時才讀筆畫，避免太吵
+                    // 這裡簡化：都讀
+                    // speakText(msg); 
+                },
+                onComplete: () => {
+                    document.getElementById('statusText').innerText = "寫得好！";
+                    speakText("寫得好");
+                    
+                    // 如果是自動播放模式，等待 3 秒後跳下一個
+                    if (isAutoPlaying) {
+                        document.getElementById('statusText').innerText = "休息一下，準備下一個...";
+                        autoPlayTimer = setTimeout(() => {
+                            nextChar();
+                        }, 3000);
+                    }
+                }
+            });
+        }
+
+        // --- 控制功能 ---
+
+        function nextChar() {
+            if (currentIndex < lessonList.length - 1) {
+                loadCharacter(currentIndex + 1, true);
+            } else {
+                isAutoPlaying = false;
+                updateAutoBtnUI();
+                document.getElementById('statusText').innerText = "恭喜！全部練習完畢！";
+                speakText("全部練習完畢，你太棒了");
+            }
+        }
+
+        function prevChar() {
+            if (currentIndex > 0) {
+                // 切換上一個時暫停自動播放，以免混亂
+                if(isAutoPlaying) toggleAutoPlay(); 
+                loadCharacter(currentIndex - 1, true);
+            }
+        }
+
+        function replay() {
+            if(writer) {
+                speakText(lessonList[currentIndex]);
+                startAnimationSequence();
+            }
+        }
+
+        function toggleAutoPlay() {
+            isAutoPlaying = !isAutoPlaying;
+            updateAutoBtnUI();
+
+            if (isAutoPlaying) {
+                // 如果當前字還沒寫完，這裡會直接重新開始寫當前字並啟動循環
+                // 或者是如果當前是靜止狀態，直接開始
+                loadCharacter(currentIndex, true);
+            } else {
+                // 停止自動播放
+                clearTimeout(autoPlayTimer);
+                document.getElementById('statusText').innerText = "已暫停自動播放";
+                writer.cancelAnimation(); // 停止當前動畫
+            }
+        }
+
+        function updateAutoBtnUI() {
+            const btn = document.getElementById('autoBtn');
+            if (isAutoPlaying) {
+                btn.classList.add('active');
+                btn.innerText = "⏸ 暫停播放";
+            } else {
+                btn.classList.remove('active');
+                btn.innerText = "▶ 自動播放清單";
+            }
+        }
+
+        function speakText(text) {
+            synth.cancel();
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.lang = 'zh-TW';
+            utterance.rate = 0.9;
+            utterance.pitch = 1.2;
+            synth.speak(utterance);
+        }
+    </script>
+</body>
+</html>
